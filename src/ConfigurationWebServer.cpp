@@ -164,9 +164,53 @@ static const char CONFIG_HTML[] PROGMEM = R"(
                         <div id="result" role="status" class="mt-4 px-1 sm:px-10"></div>
                 </div>
             </form>
+
+            <fieldset class="border border-green-500 p-3 mt-6" aria-describedby="wifi-reset-help">
+                <legend class="px-2">WiFi settings</legend>
+                <p id="wifi-reset-help" class="text-sm mb-3">Clear the saved WiFi network and restart in setup mode. Radar and OpenSky settings are kept. Unsaved changes on this page will be lost.</p>
+                <button id="wifi-reset" type="button" class="border border-green-500 px-4 py-3 cursor-pointer hover:bg-green-500 hover:text-black focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-green-500 disabled:opacity-50 disabled:cursor-wait">Clear WiFi settings</button>
+                <p id="wifi-reset-result" role="status" class="text-sm mt-3"></p>
+                <noscript>JavaScript is required to clear WiFi settings from this page.</noscript>
+            </fieldset>
         </fieldset>
 
         <script>
+            const wifiResetButton = document.getElementById('wifi-reset');
+            const wifiResetResult = document.getElementById('wifi-reset-result');
+            async function checkWifiReset() {
+                try {
+                    const response = await fetch('/api/wifi/reset', { cache: 'no-store' });
+                    if (!response.ok) throw new Error('Status unavailable');
+                    if ((await response.text()) === 'failed') {
+                        wifiResetResult.textContent = 'Could not clear WiFi settings. Check the device serial log and try again.';
+                        wifiResetButton.disabled = false;
+                        return;
+                    }
+                    setTimeout(checkWifiReset, 2000);
+                } catch {
+                    wifiResetResult.textContent = 'Connection lost. Look for MicroRadar-Setup and connect to it. If it does not appear, check the device serial log.';
+                }
+            }
+            wifiResetButton.addEventListener('click', async () => {
+                if (!confirm('Clear the saved WiFi network and restart in setup mode? Unsaved changes will be lost.')) return;
+                wifiResetButton.disabled = true;
+                wifiResetResult.textContent = 'Requesting WiFi reset...';
+                try {
+                    const response = await fetch('/api/wifi/reset', { method: 'POST' });
+                    const message = await response.text();
+                    if (!response.ok) {
+                        wifiResetResult.textContent = 'Could not request WiFi reset. ' + (message || 'The device rejected the request.');
+                        wifiResetButton.disabled = false;
+                        return;
+                    }
+                    wifiResetResult.textContent = 'Reset requested. The device will disconnect and restart; an ongoing network request may delay this.';
+                    setTimeout(checkWifiReset, 2000);
+                } catch {
+                    wifiResetResult.textContent = 'Could not confirm the reset request. The device may still restart; look for MicroRadar-Setup or check the connection before retrying.';
+                    wifiResetButton.disabled = false;
+                }
+            });
+
             const displayControls = document.getElementById('display-controls');
             const displayResult = document.getElementById('display-result');
             const displayState = document.getElementById('display-state');
@@ -250,7 +294,7 @@ static const char CONFIG_HTML[] PROGMEM = R"(
 </html>
 )";
 
-void ConfigurationWebServer::Initialise() {
+void ConfigurationWebServer::Initialise(bool hasPreconfiguredWifi) {
     // start mDNS and check result
     if (!MDNS.begin("microradar")) {
         Serial.println("[WARN] Failed to start mDNS. Continuing without mDNS...");
@@ -371,6 +415,25 @@ void ConfigurationWebServer::Initialise() {
         ESP.restart();
         }
     );
+
+    server.on("/api/wifi/reset", HTTP_POST, [this, hasPreconfiguredWifi](AsyncWebServerRequest* request) {
+        if (hasPreconfiguredWifi) {
+            request->send(409, "text/plain", "WiFi credentials are hard-coded in firmware. Remove them and reflash before clearing WiFi.");
+            return;
+        }
+        auto expected = WifiResetState::Idle;
+        if (!wifiResetState.compare_exchange_strong(expected, WifiResetState::Requested)) {
+            if (expected != WifiResetState::Failed || !wifiResetState.compare_exchange_strong(expected, WifiResetState::Requested)) {
+                request->send(409, "text/plain", "A WiFi reset is already in progress.");
+                return;
+            }
+        }
+        request->send(202, "text/plain", "WiFi reset requested.");
+    });
+
+    server.on("/api/wifi/reset", HTTP_GET, [this](AsyncWebServerRequest* request) {
+        request->send(200, "text/plain", wifiResetState.load() == WifiResetState::Failed ? "failed" : "pending");
+    });
 
     server.on("/api/display/on", HTTP_PUT, [this](AsyncWebServerRequest* request) {
         displayEnabled.store(true);

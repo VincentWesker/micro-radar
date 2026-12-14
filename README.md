@@ -188,6 +188,15 @@ If you've made an OpenSky account (which I highly recommend), you can find your 
 
 This configuration page is accessible anytime the device is connected to WiFi, so you can tweak settings whenever you want.
 
+To change networks, use **Clear WiFi settings** on the configuration page and
+confirm. The radar clears its saved WiFi credentials, restarts, and broadcasts
+`MicroRadar-Setup`; connect to it and enter the new network credentials (open
+`http://192.168.4.1` if the setup page does not appear).
+Your saved radar and OpenSky settings are retained, but unsaved page changes
+are lost. An ongoing network request can delay the restart. If WiFi credentials
+were hard-coded in `src/main.cpp`, remove them and reflash the firmware first.
+The configuration page has no authentication; use it only on a trusted network.
+
 That's it! Once you've configured everything, you should see a live view of all flights over your location. Enjoy :)
 
 <img width="400" alt="IMG_7935" src="https://github.com/user-attachments/assets/118b9a1c-c2c0-488d-b638-d8684a30b1d7" />

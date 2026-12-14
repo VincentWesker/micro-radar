@@ -64,7 +64,7 @@ void setup()
   wm.autoConnect(WiFiManagerHelpers::WiFiManagerName);
 
   // begin background server for configuration
-  configServer.Initialise();
+  configServer.Initialise(strlen(preconfiguredWifiSsid) > 0);
 
   // initialise aircraft manager
   aircraftManager.Initialise();
@@ -72,6 +72,16 @@ void setup()
 
 void loop()
 {
+  if (configServer.TakeWifiResetRequest()) {
+    delay(1000); // Allow the HTTP response to leave before disconnecting.
+    if (wm.erase()) {
+      ESP.restart();
+    } else {
+      Serial.println("[ERROR] Failed to erase WiFi settings.");
+      configServer.WifiResetFailed();
+    }
+  }
+
   // Apply async API requests here so display access stays on the drawing task.
   static bool displayAwake = true;
   const bool displayEnabled = configServer.IsDisplayEnabled();
