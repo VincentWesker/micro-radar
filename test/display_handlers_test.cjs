@@ -33,7 +33,7 @@ test('registered display handlers validate requests and update only the requeste
     const brightnessGetter = header.match(/uint8_t GetDisplayBrightness\(\) const \{([\s\S]*?)\n    \}/);
     assert.ok(enabledGetter && brightnessGetter, 'Exercise the actual state getters');
     const main = fs.readFileSync(path.join(root, 'src', 'main.cpp'), 'utf8').replace(/\r\n/g, '\n');
-    const loop = main.match(/void loop\(\)\n\{([\s\S]*?)\n  \/\/ draw cycle/);
+    const loop = main.match(/void loop\(\)\n\{[\s\S]*?(  \/\/ Apply async API requests[\s\S]*?)\n  \/\/ draw cycle/);
     assert.ok(loop, 'Exercise the actual control and polling portion of the main loop');
     assert.match(loop[1], /static bool displayAwake = true;/);
     const harness = `

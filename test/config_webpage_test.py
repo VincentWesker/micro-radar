@@ -161,6 +161,58 @@ class DisplayControlsTest(unittest.TestCase):
         self.assertIn('name="rotation"', body)
         self.assertNotIn("display-brightness", body)
 
+    def test_wifi_reset_cancel_does_not_send_request(self):
+        self.page.once("dialog", lambda dialog: dialog.dismiss())
+        self.page.get_by_role("button", name="Clear WiFi settings").click()
+        self.assertEqual(self.requests, [])
+
+    def test_wifi_reset_rejection_allows_retry(self):
+        self.response_status = 409
+        self.response_body = "WiFi credentials are hard-coded in firmware."
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.get_by_role("button", name="Clear WiFi settings").click()
+        expect(self.page.locator("#wifi-reset-result")).to_contain_text(self.response_body)
+        expect(self.page.locator("#wifi-reset")).to_be_enabled()
+        self.assertEqual(self.requests, [
+            ("POST", "http://microradar.test/api/wifi/reset", None),
+        ])
+
+    def test_wifi_reset_lost_response_reports_uncertain_outcome(self):
+        self.network_failure = True
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.get_by_role("button", name="Clear WiFi settings").click()
+        expect(self.page.locator("#wifi-reset-result")).to_contain_text("may still restart")
+        expect(self.page.locator("#wifi-reset")).to_be_enabled()
+
+    def test_wifi_reset_failure_is_reported_without_saving_form(self):
+        def reset_route(route):
+            self.requests.append((route.request.method, route.request.url, route.request.post_data))
+            if route.request.method == "POST":
+                route.fulfill(status=202, body="WiFi reset requested.")
+            else:
+                route.fulfill(status=200, body="failed")
+
+        self.page.route("**/api/wifi/reset", reset_route)
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.get_by_role("button", name="Clear WiFi settings").click()
+        expect(self.page.locator("#wifi-reset-result")).to_contain_text("Could not clear WiFi settings.")
+        expect(self.page.locator("#wifi-reset")).to_be_enabled()
+        self.assertEqual([method for method, _, _ in self.requests], ["POST", "GET"])
+
+    def test_wifi_reset_disconnect_gives_setup_instructions(self):
+        def reset_route(route):
+            self.requests.append((route.request.method, route.request.url, route.request.post_data))
+            if route.request.method == "POST":
+                route.fulfill(status=202, body="WiFi reset requested.")
+            else:
+                route.abort()
+
+        self.page.route("**/api/wifi/reset", reset_route)
+        self.page.once("dialog", lambda dialog: dialog.accept())
+        self.page.get_by_role("button", name="Clear WiFi settings").click()
+        expect(self.page.locator("#wifi-reset-result")).to_contain_text("Look for MicroRadar-Setup")
+        self.assertEqual([method for method, _, _ in self.requests], ["POST", "GET"])
+
 
 if __name__ == "__main__":
     unittest.main()
